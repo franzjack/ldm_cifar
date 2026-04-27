@@ -1,0 +1,15 @@
+/*.out
+/*.err
+/*.sh
+/*.yml
+/*.slurm
+/*.sh
+/*.pkl
+/*.png
+/*.pyc
+/__pycache__/
+/checkpoints/
+/subset/
+/samples_ldm/
+/samples_vae/
+/generated_samples/
