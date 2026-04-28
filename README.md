@@ -1,89 +1,127 @@
-# CIFAR-10 Latent Diffusion Model (Unconditional, 8x8x3 latent)
+# CIFAR-10 Latent Diffusion
 
-This project implements a clean, multi-file PyTorch latent diffusion pipeline for unconditional generation on CIFAR-10.
+This repository contains a compact PyTorch implementation of an unconditional latent diffusion model for CIFAR-10. The model first learns a small VAE latent space and then trains a denoising diffusion model over latents instead of pixels.
 
-## Design goals
+Alongside the standard implementation, the repo also includes LiRPA-friendly VAE and U-Net variants intended to work with `auto_LiRPA`-style neural network verification. The diffusion code supports both common prediction targets:
 
-- unconditional generation only
-- stronger compression than the reference repo you showed
-- VAE latent bottleneck fixed to **8x8x3**
-- diffusion trained in latent space, then decoded back to image space
-- optional restriction to a subset of CIFAR-10 classes for an easier first proof of concept
+- `eps`: the network predicts the added Gaussian noise
+- `v`: the network predicts velocity, selected with `--objective v`
 
-## Project structure
+The default latent shape is `3 x 8 x 8`.
+
+## What is inside
 
 ```text
-ldm_cifar_project/
-├── requirements.txt
-├── README.md
-├── train_vae.py
-├── train_ldm.py
-├── sample.py
+.
+├── train_vae.py          # train the CIFAR-10 VAE
+├── train_ldm.py          # older/default LDM training entry point
+├── train_lirpa_ldm.py    # unified LDM training script for default and LiRPA models
+├── sample.py             # generate images from a trained VAE + LDM
+├── prod_*.sh             # SLURM launch scripts used for longer runs
 └── ldm_cifar/
-    ├── __init__.py
-    ├── data.py
-    ├── diffusion.py
+    ├── vae.py            # standard VAE
+    ├── unet.py           # standard latent denoiser
+    ├── lirpa_vae.py      # LiRPA-compatible VAE
+    ├── lirpa_unet.py     # LiRPA-compatible latent denoiser
+    ├── diffusion.py      # DDPM/DDIM diffusion logic, eps/v objectives
+    ├── data.py           # CIFAR-10 dataloaders and optional class subsets
     ├── ema.py
-    ├── unet.py
-    ├── utils.py
-    └── vae.py
+    └── utils.py
 ```
 
-## Recommended workflow
+## Setup
 
-### 1. Train the VAE
+Install the basic dependencies:
 
 ```bash
-python train_vae.py --data-root ./data --epochs 80 --batch-size 256 --latent-channels 3
+pip install -r requirements.txt
 ```
 
-### 2. Train the latent diffusion model
+The dataloader expects CIFAR-10 to already exist under `--data-root`; it currently uses `download=False`.
+
+## Training
+
+First train the VAE:
 
 ```bash
-python train_ldm.py --data-root ./data --vae-checkpoint ./checkpoints/vae_best.pt --epochs 200 --batch-size 256
+python train_vae.py \
+  --data-root ./data \
+  --epochs 80 \
+  --batch-size 256
 ```
 
-### 3. Sample from the trained LDM
+Then train a latent diffusion model. The newer script is usually the most convenient because it can train either the standard model or the LiRPA-compatible one, and it exposes the diffusion objective directly.
+
+Standard model, velocity prediction:
 
 ```bash
-python sample.py --vae-checkpoint ./checkpoints/vae_best.pt --ldm-checkpoint ./checkpoints/ldm_ema_best.pt --num-samples 64
+python train_lirpa_ldm.py \
+  --data-root ./data \
+  --vae-checkpoint ./checkpoints/vae_best.pt \
+  --model_type default \
+  --objective v \
+  --diffusion-steps 128 \
+  --epochs 150
 ```
 
-## Training on a subset of classes
+LiRPA-compatible model, velocity prediction:
 
-You can restrict training to some CIFAR-10 classes by name:
+```bash
+python train_lirpa_ldm.py \
+  --data-root ./data \
+  --vae-checkpoint ./checkpoints/lirpa_vae_best.pt \
+  --model_type lirpa \
+  --objective v \
+  --diffusion-steps 256 \
+  --epochs 200
+```
+
+For noise prediction, use `--objective eps` instead.
+
+Checkpoints are written under:
+
+```text
+checkpoints/<model_type>/<objective>_<diffusion_steps>_steps/
+```
+
+Samples produced during training follow the same layout under `samples_ldm/`.
+
+## Sampling
+
+Generate images from a trained model:
+
+```bash
+python sample.py \
+  --vae-checkpoint ./checkpoints/vae_best.pt \
+  --ldm-checkpoint ./checkpoints/default/v_128_steps/ldm_ema_best.pt \
+  --model-type default \
+  --objective v \
+  --diffusion-steps 128 \
+  --num-samples 64 \
+  --grid-rows 8 \
+  --grid-cols 8
+```
+
+`sample.py` saves a normal generated grid and a comparison grid against random Gaussian VAE latents.
+
+## Class subsets
+
+All training scripts support optional CIFAR-10 class subsets:
 
 ```bash
 python train_vae.py --subset-classes airplane automobile ship truck
-python train_ldm.py --subset-classes airplane automobile ship truck
+python train_lirpa_ldm.py --subset-classes airplane automobile ship truck
 ```
 
-This is useful if you want a simpler unconditional distribution first.
+This is useful for quick experiments before training on the full dataset.
 
 ## Notes
 
-- Images are normalized to [-1, 1].
-- The VAE outputs a latent tensor of shape **[B, 3, 8, 8]**.
-- The latent diffusion model is unconditional and denoises latent tensors of shape **[B, 3, 8, 8]**.
-- Sampling uses DDPM ancestral sampling for simplicity and robustness.
-- EMA is used for the diffusion model and is recommended at inference time.
+- Images are normalized to `[-1, 1]`.
+- The VAE encodes CIFAR-10 images into latents of shape `[B, 3, 8, 8]`.
+- The diffusion model is unconditional.
+- EMA checkpoints are saved and are the preferred choice for sampling.
+- `ldm_cifar/diffusion.py` contains both DDPM sampling and a DDIM sampler.
+- The LiRPA modules avoid or replace some layers that are awkward for verification, while keeping the same high-level VAE/LDM pipeline.
 
-## Suggested first run
-
-For a quick proof of concept:
-
-```bash
-python train_vae.py --subset-classes automobile truck airplane ship --epochs 60
-python train_ldm.py --subset-classes automobile truck airplane ship --epochs 120
-python sample.py --num-samples 64
-```
-
-## Expected quality
-
-This is a compact educational implementation, not a benchmark-tuned reproduction. The target is:
-
-- recognizable samples
-- stable training
-- a clean latent diffusion pipeline
-
-If reconstructions are too blurry, the first thing to improve is the VAE, not the diffusion model.
+This is a research/experimentation codebase rather than a benchmark-tuned CIFAR-10 generator. The goal is to keep the latent diffusion pipeline clear while making it possible to study verification-friendly variants of the same model.

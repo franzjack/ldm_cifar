@@ -8,9 +8,7 @@ import torch
 from torchvision.utils import make_grid, save_image
 
 from ldm_cifar.diffusion import GaussianDiffusion
-from ldm_cifar.unet import LatentUNet
 from ldm_cifar.utils import ensure_dir, set_seed
-from ldm_cifar.vae import VAE
 
 
 def parse_args() -> argparse.Namespace:
@@ -32,6 +30,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--latent-size", type=int, default=8,
                         help="Spatial size of latent, e.g. 8 for 8x8x3")
     parser.add_argument("--diffusion-steps", type=int, default=1000)
+    parser.add_argument("--objective", type=str, default="eps", choices=["eps", "v"],
+                        help="Prediction target used during LDM training")
+    parser.add_argument("--model-type", type=str, default="default", choices=["default", "lirpa"],
+                        help="Model family used during training")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     return parser.parse_args()
 
@@ -120,6 +122,13 @@ def main() -> None:
 
     device = torch.device(args.device)
 
+    if args.model_type == "lirpa":
+        from ldm_cifar.lirpa_unet import LatentUNet
+        from ldm_cifar.lirpa_vae import VAE
+    else:
+        from ldm_cifar.unet import LatentUNet
+        from ldm_cifar.vae import VAE
+
     if args.num_samples is None:
         args.num_samples = args.grid_rows * args.grid_cols
 
@@ -151,6 +160,7 @@ def main() -> None:
         denoiser,
         latent_shape=(args.latent_channels, args.latent_size, args.latent_size),
         timesteps=args.diffusion_steps,
+        objective=args.objective,
     ).to(device)
 
     ldm_ckpt = torch.load(args.ldm_checkpoint, map_location=device)
