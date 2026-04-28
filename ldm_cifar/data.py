@@ -16,7 +16,7 @@ class CIFAR10WithOptionalSubset(torch.utils.data.Dataset):
             transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5)),
         ])
         print(f"Loading CIFAR-10 dataset from {root} (train={train})...")
-        self.dataset = datasets.CIFAR10(root=root, train=train, download=False, transform=self.transform)
+        self.dataset = datasets.CIFAR10(root=root, train=train, download=True, transform=self.transform)
 
         if subset_classes is not None and len(subset_classes) > 0:
             class_to_idx = {name: i for i, name in enumerate(CIFAR10_CLASSES)}

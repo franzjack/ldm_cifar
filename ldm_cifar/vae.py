@@ -11,19 +11,17 @@ import torch.nn.functional as F
 class ResBlock(nn.Module):
     def __init__(self, in_ch: int, out_ch: int) -> None:
         super().__init__()
-        self.in_ch = in_ch
-        self.out_ch = out_ch
         self.block = nn.Sequential(
             nn.Conv2d(in_ch, out_ch, kernel_size=3, padding=1),
-            nn.GroupNorm(num_groups=min(8, out_ch), num_channels=out_ch),
-            nn.SiLU(),
+            nn.Identity(),              # ← removed GroupNorm
+            nn.ReLU(),                  # ← replaced SiLU
             nn.Conv2d(out_ch, out_ch, kernel_size=3, padding=1),
-            nn.GroupNorm(num_groups=min(8, out_ch), num_channels=out_ch),
+            nn.Identity(),              # ← removed GroupNorm
         )
         self.skip = nn.Identity() if in_ch == out_ch else nn.Conv2d(in_ch, out_ch, kernel_size=1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return F.silu(self.block(x) + self.skip(x))
+        return F.relu(self.block(x) + self.skip(x))
 
 
 class Encoder(nn.Module):
