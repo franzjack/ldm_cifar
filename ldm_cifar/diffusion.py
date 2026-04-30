@@ -98,7 +98,7 @@ class GaussianDiffusion(nn.Module):
     def predict_eps_from_v(self, x_t, t, v):
         sqrt_alpha = extract(self.sqrt_alphas_cumprod, t, x_t.shape)
         sqrt_one_minus_alpha = extract(self.sqrt_one_minus_alphas_cumprod, t, x_t.shape)
-        return (v + sqrt_one_minus_alpha * x_t) / sqrt_alpha
+        return sqrt_one_minus_alpha * x_t + sqrt_alpha * v
 
     # -------------------------------------------------
     # TRAINING LOSS
