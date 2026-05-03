@@ -26,7 +26,8 @@ def parse_args() -> argparse.Namespace:
     # paths
     parser.add_argument("--data-root", type=str, default="./data")
     parser.add_argument("--save-dir", type=str, default="./checkpoints")
-    parser.add_argument("--model_type", type=str, default="lirpa")
+    parser.add_argument("--diff-type", type=str, default="lirpa")
+    parser.add_argument("--vae-type", type=str, default="lirpa")
     parser.add_argument("--sample-dir", type=str, default="./samples_ldm")
     parser.add_argument("--vae-checkpoint", type=str, required=True)
 
@@ -78,7 +79,7 @@ def parse_args() -> argparse.Namespace:
 # LATENT ENCODING
 # -------------------------------------------------
 @torch.no_grad()
-def encode_latents(vae: VAE, x: torch.Tensor) -> torch.Tensor:
+def encode_latents(vae, x: torch.Tensor) -> torch.Tensor:
     mu, _ = vae.encode(x)
     return mu
 
@@ -89,7 +90,7 @@ def encode_latents(vae: VAE, x: torch.Tensor) -> torch.Tensor:
 @torch.no_grad()
 def sample_and_save(
     diffusion: GaussianDiffusion,
-    vae: VAE,
+    vae,
     device: torch.device,
     path: str,
     args,
@@ -119,8 +120,8 @@ def sample_and_save(
 def main() -> None:
     args = parse_args()
     set_seed(args.seed)
-    args.save_dir = os.path.join(args.save_dir, args.model_type, f"{args.objective}_{args.diffusion_steps}_steps")
-    args.sample_dir = os.path.join(args.sample_dir, args.model_type, f"{args.objective}_{args.diffusion_steps}_steps")
+    args.save_dir = os.path.join(args.save_dir, args.vae_type, args.diff_type, f"{args.objective}_{args.diffusion_steps}_steps")
+    args.sample_dir = os.path.join(args.sample_dir, args.vae_type, args.diff_type, f"{args.objective}_{args.diffusion_steps}_steps")
     ensure_dir(args.save_dir)
     ensure_dir(args.sample_dir)
 
@@ -135,14 +136,29 @@ def main() -> None:
         args.subset_classes,
     )
 
-    if args.model_type == "lirpa":
+    if args.diff_type == "lirpa":
         from ldm_cifar.lirpa_unet import LatentUNet
-        from ldm_cifar.lirpa_vae import VAE
-    elif args.model_type == "default":
+    elif args.diff_type == "default":
         from ldm_cifar.unet import LatentUNet
-        from ldm_cifar.vae import VAE
+
+    elif args.diff_type == "att_lirpa":
+        from ldm_cifar.lirpa_attention_unet import LatentUNet
+
     else:
-        raise ValueError(f"Unknown model type: {args.model_type}")
+
+        raise ValueError(f"Unknown diffusion type: {args.diff_type}")
+    
+    if args.vae_type == "lirpa":
+
+        from ldm_cifar.lirpa_vae import VAE
+    elif args.vae_type == "default":
+
+        from ldm_cifar.vae import VAE
+    elif args.vae_type == "att_lirpa":
+        from ldm_cifar.lirpa_vae import VAE
+    else:
+
+        raise ValueError(f"Unknown VAE type: {args.vae_type}")
 
     # VAE (frozen)
     vae = VAE(
@@ -150,7 +166,9 @@ def main() -> None:
         latent_channels=args.latent_channels,
     ).to(device)
 
-    vae_ckpt = torch.load(args.vae_checkpoint, map_location=device)
+    vae_path = os.path.join(args.vae_checkpoint, args.vae_type, "vae_best.pt")
+
+    vae_ckpt = torch.load(vae_path, map_location=device)
     vae.load_state_dict(vae_ckpt["model"])
     vae.eval()
 

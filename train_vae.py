@@ -9,12 +9,13 @@ from tqdm import tqdm
 
 from ldm_cifar.data import make_dataloaders
 from ldm_cifar.utils import AverageMeter, count_parameters, ensure_dir, save_image_grid, set_seed
-from ldm_cifar.vae import VAE
+
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train VAE for CIFAR-10 latent diffusion")
     parser.add_argument("--data-root", type=str, default="./data")
+    parser.add_argument("--vae-type", type=str, default = "lirpa")
     parser.add_argument("--save-dir", type=str, default="./checkpoints")
     parser.add_argument("--sample-dir", type=str, default="./samples_vae")
     parser.add_argument("--epochs", type=int, default=80)
@@ -32,14 +33,14 @@ def parse_args() -> argparse.Namespace:
 
 
 @torch.no_grad()
-def evaluate(model: VAE, loader, device: torch.device, kl_weight: float, sample_dir: str, epoch: int) -> float:
+def evaluate(model, loader, device: torch.device, kl_weight: float, sample_dir: str, epoch: int) -> float:
     model.eval()
     meter = AverageMeter()
     first_batch = None
     for x, _ in loader:
         x = x.to(device)
         recon, mu, logvar, _ = model(x)
-        loss, _ = VAE.loss_function(x, recon, mu, logvar, kl_weight)
+        loss, _ = model.loss_function(x, recon, mu, logvar, kl_weight)
         meter.update(loss.item(), x.size(0))
         if first_batch is None:
             first_batch = (x[:32], recon[:32])
@@ -54,6 +55,23 @@ def evaluate(model: VAE, loader, device: torch.device, kl_weight: float, sample_
 def main() -> None:
     args = parse_args()
     set_seed(args.seed)
+
+
+
+    if args.vae_type == "default":
+        from ldm_cifar.vae import VAE
+    elif args.vae_type == "lirpa":
+        from ldm_cifar.lirpa_vae import VAE
+    elif args.vae_type == "att_lirpa":
+        from ldm_cifar.lirpa_attention_vae import VAE
+    else:
+        raise ValueError(f"Unknown VAE type: {args.vae_type}")
+    
+    args.save_dir = os.path.join(args.save_dir, args.vae_type)
+    args.sample_dir = os.path.join(args.sample_dir, args.vae_type)
+    ensure_dir(args.save_dir)
+    ensure_dir(args.sample_dir)
+
     ensure_dir(args.save_dir)
     ensure_dir(args.sample_dir)
 
